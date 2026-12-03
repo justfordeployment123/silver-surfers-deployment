@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { isDollarQuestion } from '../../lib/assessmentCurrency';
 
 // Render the approved controls and retain input when a request needs retry.
 export default function ChatInput({ question, answers = [], onSubmit, disabled }) {
@@ -148,9 +149,11 @@ export default function ChatInput({ question, answers = [], onSubmit, disabled }
   }
 
   if (question.inputType === 'number') {
+    const dollars = isDollarQuestion(question);
     return (
       <form className="chat-input-row" onSubmit={submitText}>
         {sharedStyle}
+        {dollars && <span aria-hidden="true" style={{ alignSelf: 'center', fontSize: 20, fontWeight: 700, color: 'var(--ink)' }}>$</span>}
         <input
           type="number"
           required
@@ -158,8 +161,8 @@ export default function ChatInput({ question, answers = [], onSubmit, disabled }
           value={value}
           onChange={(e) => setValue(e.target.value)}
           disabled={disabled}
-          aria-label={question.prompt}
-          placeholder={question.numberHint || 'Enter a number'}
+          aria-label={dollars ? `${question.prompt} (in dollars)` : question.prompt}
+          placeholder={dollars ? 'Dollars per hour, for example 50' : question.numberHint || 'Enter a number'}
         />
         <button type="submit" className="btn btn-p" disabled={disabled || !value.trim()}>Send</button>
       </form>

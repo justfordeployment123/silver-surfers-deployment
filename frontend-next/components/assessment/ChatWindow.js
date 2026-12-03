@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import ChatMessage from './ChatMessage';
 import ChatInput from './ChatInput';
+import { withDollarSigns } from '../../lib/assessmentCurrency';
 
 // Milestone 3.1 Developer Plan, Module 11. Turn-based, not streaming
 // (Architecture Decision 2.4) — onSend awaits a single POST /respond and
@@ -93,7 +94,7 @@ export default function ChatWindow({ transcript, currentQuestion, answerCount, a
       )}
 
       <div className="chat-transcript" ref={scrollRef}>
-        {transcript.map((entry, index) => (
+        {withDollarSigns(transcript).map((entry, index) => (
           // Transcript entries have no stable id from the backend (plain
           // array, not a sub-document with _id) — index is safe here since
           // this list is append-only and never reordered.
