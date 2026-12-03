@@ -32,7 +32,7 @@ export async function getAssessment(request: Request, response: Response): Promi
 // Milestone 3.1 Developer Plan, Module 8. Client answers 2026-10-07, #5:
 // immediate self-serve start is confirmed workable — no literal
 // date/time-picker scheduling step. "Start" is the dashboard's
-// "Schedule Assessment" / "Continue Assessment" button calling this
+// "Start Assessment" / "Continue Assessment" button calling this
 // endpoint the moment the customer opens the chat, not a separate booking
 // flow. Idempotent on purpose: calling it again once already in progress
 // (or beyond) is a no-op, which is what lets "Continue Assessment" reuse

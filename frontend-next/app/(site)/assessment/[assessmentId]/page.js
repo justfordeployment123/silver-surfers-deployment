@@ -5,7 +5,9 @@ import { useParams } from 'next/navigation';
 import Link from 'next/link';
 import ProtectedRoute from '../../../../components/ProtectedRoute';
 import ChatWindow from '../../../../components/assessment/ChatWindow';
-import { getAssessmentDetail, getMe, goBackOneAssessmentAnswer, respondToAssessment, startAssessmentFlow } from '../../../../lib/apiClient';
+import { downloadAssessmentReportFile, getAssessmentDetail, getMe, goBackOneAssessmentAnswer, respondToAssessment, startAssessmentFlow } from '../../../../lib/apiClient';
+
+import { FOLLOW_UP_CALL_URL } from '../../../../lib/assessmentReport';
 
 // Milestone 3.1 Developer Plan, Module 11. Real wording from Jackie
 // (client answers 2026-10-09), replacing the earlier placeholder.
@@ -62,6 +64,43 @@ function ReportView({ sections }) {
         <p><strong>{sections.estimatedFinancialReturn?.estimate}</strong></p>
         <p>{sections.estimatedFinancialReturn?.explanation}</p>
       </section>
+    </div>
+  );
+}
+
+function ReportActions({ assessmentId }) {
+  const [downloading, setDownloading] = useState(false);
+  const [downloadError, setDownloadError] = useState('');
+
+  async function download() {
+    setDownloading(true);
+    setDownloadError('');
+    const result = await downloadAssessmentReportFile(assessmentId);
+    setDownloading(false);
+    if (result.error) {
+      setDownloadError(result.error);
+      return;
+    }
+    const url = URL.createObjectURL(result.blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = result.filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  return (
+    <div className="assessment-disclosure" style={{ marginTop: 8 }}>
+      <p>Want to talk through your results? Book a follow-up call, or save a copy of your report.</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12, marginTop: 16 }}>
+        <a className="btn btn-p" href={FOLLOW_UP_CALL_URL} target="_blank" rel="noopener noreferrer">Schedule a Follow-Up Call</a>
+        <button type="button" className="btn btn-p" disabled={downloading} onClick={download}>
+          {downloading ? 'Preparing PDF…' : 'Download PDF'}
+        </button>
+      </div>
+      {downloadError && <p role="alert" style={{ color: '#c0392b', marginTop: 12 }}>{downloadError}</p>}
     </div>
   );
 }
@@ -193,7 +232,10 @@ function AssessmentContent() {
         )}
 
         {(assessment.status === 'report_ready' || assessment.status === 'delivered') && (
-          <ReportView sections={assessment.aiReport?.sections} />
+          <>
+            <ReportView sections={assessment.aiReport?.sections} />
+            {assessment.aiReport?.sections && <ReportActions assessmentId={assessmentId} />}
+          </>
         )}
       </div>
     </section>

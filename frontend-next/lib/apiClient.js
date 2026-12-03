@@ -818,6 +818,20 @@ export const createAssessmentPreview = async () => {
 export const getAssessmentDetail = async (assessmentId) => {
   try { const res = await api.get(`/assessments/${assessmentId}`); return res.data; } catch (e) { return { error: e.response?.data?.error || e.message }; }
 };
+export const downloadAssessmentReportFile = async (assessmentId) => {
+  try {
+    const res = await api.get(`/assessments/${assessmentId}/report.pdf`, { responseType: 'blob' });
+    return {
+      blob: res.data,
+      filename: parseFilenameFromContentDisposition(res.headers['content-disposition'], 'AI-Readiness-Assessment.pdf'),
+    };
+  } catch (e) {
+    // With responseType 'blob' an error body arrives as a blob too.
+    let message = e.message;
+    try { message = JSON.parse(await e.response.data.text()).error || message; } catch { /* keep the axios message */ }
+    return { error: message };
+  }
+};
 export const startAssessmentFlow = async (assessmentId) => {
   try { const res = await api.post(`/assessments/${assessmentId}/start`); return res.data; } catch (e) { return { error: e.response?.data?.error || e.message }; }
 };

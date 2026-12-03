@@ -45,7 +45,7 @@ export function getNextAction(productType, status, id) {
     case 'assessment':
       switch (status) {
         case 'purchased':
-          return { label: 'Schedule Assessment', href: `/assessment/${id}` };
+          return { label: 'Start Assessment', href: `/assessment/${id}` };
         case 'scheduled':
         case 'intake_in_progress':
           return { label: 'Continue Assessment', href: `/assessment/${id}` };
