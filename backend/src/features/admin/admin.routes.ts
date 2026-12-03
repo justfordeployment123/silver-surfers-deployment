@@ -10,6 +10,7 @@ import { adminRequired } from '../auth/admin.middleware.ts';
 import { authRequired } from '../auth/auth.middleware.ts';
 import {
   approveAssessmentReport,
+  deleteAssessmentData,
   getAssessmentForAdmin,
   getAssessments,
   regenerateAssessmentReport,
@@ -439,5 +440,6 @@ router.get('/assessments/:id', asyncHandler(getAssessmentForAdmin));
 router.put('/assessments/:id/report', asyncHandler(updateAssessmentReport));
 router.post('/assessments/:id/regenerate', asyncHandler(regenerateAssessmentReport));
 router.post('/assessments/:id/approve', asyncHandler(approveAssessmentReport));
+router.delete('/assessments/:id/data', asyncHandler(deleteAssessmentData));
 
 export default router;

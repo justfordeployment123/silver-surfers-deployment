@@ -52,6 +52,8 @@ const assessmentSchema = new mongoose.Schema({
       'pending_review',
       'report_ready',
       'delivered',
+      // Answers and report removed at the customer's request.
+      'data_deleted',
     ],
     default: 'purchased',
     index: true,
@@ -76,6 +78,14 @@ const assessmentSchema = new mongoose.Schema({
   pendingClarificationCount: { type: Number, default: 0 },
   aiReport: { type: assessmentAiReportSchema, default: () => ({}) },
   adminReview: { type: assessmentAdminReviewSchema, default: () => ({}) },
+  // Set once the raw answers and chat are removed, either by the 12-month
+  // retention pass or by a deletion request. businessName is kept apart so
+  // the retained report can still be titled.
+  answersDeletedAt: { type: Date, default: null },
+  businessName: { type: String },
+  // Set when staff delete the answers and report on the customer's request.
+  dataDeletedAt: { type: Date, default: null },
+  dataDeletedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
   stripeSessionId: { type: String, index: true },
   // Set when the assessment was bought through a GoHighLevel order form
   // ("ghl:<orderId>:assessment"). Makes the webhook idempotent.

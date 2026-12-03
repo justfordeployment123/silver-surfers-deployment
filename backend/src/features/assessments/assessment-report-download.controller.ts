@@ -36,7 +36,7 @@ export async function downloadAssessmentReport(request: Request, response: Respo
       return;
     }
 
-    const businessName = toPdfText(assessment.answers?.find((answer: any) => answer.questionId === 1)?.text).trim().slice(0, 100);
+    const businessName = toPdfText(assessment.businessName || assessment.answers?.find((answer: any) => answer.questionId === 1)?.text).trim().slice(0, 100);
     const pdf = await renderAssessmentReportPdf({
       businessName,
       sections: assessment.aiReport.sections,

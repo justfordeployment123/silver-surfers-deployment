@@ -225,6 +225,12 @@ function AssessmentContent() {
           />
         )}
 
+        {assessment.status === 'data_deleted' && (
+          <div className="assessment-disclosure">
+            <p>Your answers and report for this assessment were deleted at your request.</p>
+          </div>
+        )}
+
         {(assessment.status === 'intake_complete' || assessment.status === 'pending_review') && (
           <div className="assessment-disclosure">
             <p>Thank you for completing the assessment. Your answers are being reviewed by our team, and we&apos;ll notify you when your report is ready.</p>

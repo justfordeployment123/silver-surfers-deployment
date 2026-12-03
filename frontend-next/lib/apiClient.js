@@ -669,6 +669,15 @@ export const adminUpdateAssessmentReport = async (id, sections) => {
   }
 };
 
+export const adminDeleteAssessmentData = async (id) => {
+  try {
+    const res = await api.delete(`/admin/assessments/${id}/data`);
+    return res.data;
+  } catch (e) {
+    return { error: e.response?.data?.error || e.message };
+  }
+};
+
 export const adminRegenerateAssessmentReport = async (id) => {
   try {
     const res = await api.post(`/admin/assessments/${id}/regenerate`);

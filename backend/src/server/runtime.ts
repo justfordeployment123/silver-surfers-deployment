@@ -14,6 +14,7 @@ import { CacheManager } from '../infrastructure/cache/cache-manager.ts';
 import { createJobQueue } from '../infrastructure/queues/queue-factory.ts';
 import type { JobQueue } from '../infrastructure/queues/job-queue.ts';
 import AnalysisRecord from '../models/analysis-record.model.ts';
+import { deleteExpiredAssessmentAnswers } from '../features/assessments/assessment-retention.service.ts';
 
 const runtimeLogger = logger.child('runtime');
 
@@ -22,6 +23,8 @@ type RuntimeMode = 'api' | 'worker';
 let watchdogTimer: NodeJS.Timeout | undefined;
 let auditRecoveryTimer: NodeJS.Timeout | undefined;
 let monitoringScheduleTimer: NodeJS.Timeout | undefined;
+let answerRetentionTimer: NodeJS.Timeout | undefined;
+const ANSWER_RETENTION_INTERVAL_MS = 24 * 60 * 60 * 1000;
 
 export interface RuntimeDependencies {
   mode: RuntimeMode;
@@ -119,6 +122,7 @@ export async function initializeWorkerRuntime(): Promise<RuntimeDependencies> {
   const fullScannerResultInboxWorker = createFullScannerResultInboxWorker();
   fullScannerResultInboxWorker?.start();
   startWatchdog();
+  startAnswerRetention();
   if (env.auditRecoveryEnabled) {
     startAuditRecoveryChecker(fullAuditQueue, quickScanQueue);
   } else {
@@ -257,6 +261,30 @@ function startAuditRecoveryChecker(fullAuditQueue: JobQueue, quickScanQueue: Job
   auditRecoveryTimer.unref();
 }
 
+// Deletes assessment answers older than the retention period, at start-up
+// and then daily.
+function startAnswerRetention(): void {
+  if (answerRetentionTimer) {
+    return;
+  }
+
+  const runRetentionPass = async () => {
+    try {
+      await deleteExpiredAssessmentAnswers();
+    } catch (error) {
+      runtimeLogger.error('Assessment answer retention pass failed.', {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  };
+
+  void runRetentionPass();
+  answerRetentionTimer = setInterval(() => {
+    void runRetentionPass();
+  }, ANSWER_RETENTION_INTERVAL_MS);
+  answerRetentionTimer.unref();
+}
+
 function startMonitoringScheduler(): void {
   if (monitoringScheduleTimer) {
     return;
@@ -297,6 +325,11 @@ export async function shutdownRuntime(dependencies: RuntimeDependencies): Promis
   if (dependencies.mode === 'worker' && monitoringScheduleTimer) {
     clearInterval(monitoringScheduleTimer);
     monitoringScheduleTimer = undefined;
+  }
+
+  if (dependencies.mode === 'worker' && answerRetentionTimer) {
+    clearInterval(answerRetentionTimer);
+    answerRetentionTimer = undefined;
   }
 
   dependencies.cacheManager?.stop();

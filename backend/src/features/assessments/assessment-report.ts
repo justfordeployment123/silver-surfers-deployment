@@ -192,10 +192,20 @@ export async function requestAnthropicSections(
 // Decided (answers doc #6): draft only. This never sets status beyond
 // 'pending_review' — 'report_ready' is only ever set by a human approval
 // action in Module 13.
+function hasDeletedData(assessment: unknown): boolean {
+  const record = assessment as { answersDeletedAt?: Date | null; dataDeletedAt?: Date | null };
+  return Boolean(record.answersDeletedAt || record.dataDeletedAt);
+}
+
 export async function generateAssessmentReport(assessmentId: string): Promise<void> {
   const assessment = await Assessment.findById(assessmentId);
   if (!assessment) {
     assessmentReportLogger.warn('generateAssessmentReport called for a missing assessment.', { assessmentId });
+    return;
+  }
+
+  if (hasDeletedData(assessment)) {
+    assessmentReportLogger.warn('Skipped report generation: the assessment data was deleted.', { assessmentId });
     return;
   }
 
@@ -219,6 +229,10 @@ export async function generateAssessmentReport(assessmentId: string): Promise<vo
       });
     }
   }
+
+  // Generation can take minutes; a deletion made meanwhile must win.
+  const latest = await Assessment.findById(assessmentId);
+  if (!latest || hasDeletedData(latest)) return;
 
   assessment.aiReport = {
     status,

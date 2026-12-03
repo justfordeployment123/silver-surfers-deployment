@@ -17,6 +17,7 @@ const STATUS_LABELS = {
     pending_review: 'Report in review',
     report_ready: 'Report ready',
     delivered: 'Delivered',
+    data_deleted: 'Data deleted',
   },
   ebook: {
     purchased: 'Purchased',

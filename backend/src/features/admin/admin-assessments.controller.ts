@@ -1,5 +1,7 @@
 import type { Request, Response } from 'express';
+import mongoose from 'mongoose';
 
+import { logger } from '../../config/logger.ts';
 import Assessment from '../../models/assessment.model.ts';
 import User from '../../models/user.model.ts';
 import { sendAssessmentReportReadyEmail } from '../assessments/assessment-email.service.ts';
@@ -11,6 +13,10 @@ import { generateAssessmentReport } from '../assessments/assessment-report.ts';
 // users/scans/blog/services/faqs/contact) — routed through the same
 // admin.routes.ts router.use(authRequired, adminRequired) guard either
 // way, so splitting the file changes nothing about auth.
+
+const adminAssessmentLogger = logger.child('feature:admin:assessments');
+
+const DATA_DELETED_ERROR = 'This assessment\'s data was deleted at the customer\'s request.';
 
 export async function getAssessments(request: Request, response: Response): Promise<void> {
   try {
@@ -125,6 +131,11 @@ export async function updateAssessmentReport(request: Request, response: Respons
       return;
     }
 
+    if (assessment.dataDeletedAt) {
+      response.status(409).json({ error: DATA_DELETED_ERROR });
+      return;
+    }
+
     assessment.aiReport.sections = sections;
     await assessment.save();
 
@@ -144,6 +155,13 @@ export async function regenerateAssessmentReport(request: Request, response: Res
     const existing = await Assessment.findById(id).lean();
     if (!existing) {
       response.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
+
+    // Regenerating from deleted answers would overwrite the kept report.
+    const { answersDeletedAt, dataDeletedAt } = existing as { answersDeletedAt?: Date; dataDeletedAt?: Date };
+    if (answersDeletedAt || dataDeletedAt) {
+      response.status(409).json({ error: 'The answers were deleted, so this report can no longer be regenerated.' });
       return;
     }
 
@@ -174,6 +192,11 @@ export async function approveAssessmentReport(request: Request, response: Respon
       return;
     }
 
+    if (assessment.dataDeletedAt) {
+      response.status(409).json({ error: DATA_DELETED_ERROR });
+      return;
+    }
+
     assessment.status = 'report_ready';
     assessment.adminReview = {
       reviewedBy: reviewerId,
@@ -196,5 +219,44 @@ export async function approveAssessmentReport(request: Request, response: Respon
   } catch (error) {
     console.error('approveAssessmentReport error:', error);
     response.status(500).json({ error: 'Failed to approve the report.' });
+  }
+}
+
+// Client, 2026-12-04: delete a customer's answers and report when they ask.
+// The record itself stays, without its content, so the purchase history and
+// the GHL order id (which stops a redelivered webhook creating a new
+// assessment) survive.
+export async function deleteAssessmentData(request: Request, response: Response): Promise<void> {
+  try {
+    const id = String(request.params.id || '');
+    const existing: any = mongoose.isValidObjectId(id) ? await Assessment.findById(id).lean() : null;
+    if (!existing) {
+      response.status(404).json({ error: 'Assessment not found.' });
+      return;
+    }
+
+    const now = new Date();
+    await Assessment.updateOne({ _id: id }, {
+      $set: {
+        status: 'data_deleted',
+        answers: [],
+        transcript: [],
+        pendingClarificationCount: 0,
+        needsAdminAttention: false,
+        aiReport: { status: 'pending' },
+        'adminReview.notes': '',
+        businessName: '',
+        answersDeletedAt: existing.answersDeletedAt || now,
+        dataDeletedAt: existing.dataDeletedAt || now,
+        dataDeletedBy: request.user?.id,
+      },
+    });
+
+    adminAssessmentLogger.info('Assessment data deleted on request.', { assessmentId: id, adminId: request.user?.id });
+    const refreshed = await Assessment.findById(id).lean();
+    response.json({ assessment: refreshed });
+  } catch (error) {
+    console.error('deleteAssessmentData error:', error);
+    response.status(500).json({ error: 'Failed to delete the assessment data.' });
   }
 }
