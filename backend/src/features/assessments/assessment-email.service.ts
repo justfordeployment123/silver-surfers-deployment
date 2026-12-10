@@ -2,9 +2,10 @@ import { sendDirectMail } from '../audits/report-delivery.ts';
 import { wrapBillingEmail } from '../billing/billing-email.service.ts';
 
 export function buildAssessmentReportReadyEmail(preview = false, frontendUrl = process.env.FRONTEND_URL || 'https://silversurfers.ai') {
+  const siteUrl = frontendUrl.replace(/\/+$/, '');
   const dashboardUrl = preview
-    ? (process.env.ASSESSMENT_PREVIEW_URL || 'https://staging.silversurfers.ai/assessment-preview')
-    : `${frontendUrl.replace(/\/+$/, '')}/dashboard`;
+    ? (process.env.ASSESSMENT_PREVIEW_URL || `${siteUrl}/assessment-preview`)
+    : `${siteUrl}/dashboard`;
   const subject = preview ? 'Your preview AI Readiness Assessment report is ready' : 'Your AI Readiness Assessment report is ready';
   return { subject, ...wrapBillingEmail({
     subject,
