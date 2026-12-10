@@ -47,10 +47,13 @@ export async function fetchJSON(path, options = {}) {
 // app too, rendered without a login). Cached for 5 minutes server-side
 // (next.revalidate) since these documents change rarely.
 export async function getLegalDocument(type, language = 'en', region = 'US') {
-  const { ok, data } = await fetchJSON(
+  const { ok, status, data } = await fetchJSON(
     `/legal/${type}?language=${language}&region=${region}`,
     { next: { revalidate: 300 } },
   );
+  // A document that has not been added yet is "not found" (null), so the page
+  // can answer with a real 404 instead of a normal page saying it is missing.
+  if (status === 404) return null;
   if (!ok) {
     return { error: data?.error || 'Failed to load document' };
   }

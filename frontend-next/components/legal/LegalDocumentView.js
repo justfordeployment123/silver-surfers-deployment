@@ -1,3 +1,4 @@
+import { notFound } from 'next/navigation';
 import { getLegalDocument } from '../../lib/publicApi';
 import SimpleTextFormatter from '../SimpleTextFormatter';
 
@@ -31,15 +32,9 @@ export default async function LegalDocumentView({ type }) {
     );
   }
 
-  if (!result) {
-    return (
-      <div className="ldv-card ldv-state">
-        <style>{LDV_STYLES}</style>
-        <h1 className="ldv-state-title">Document Not Found</h1>
-        <p className="ldv-state-text">This document isn&rsquo;t available right now.</p>
-      </div>
-    );
-  }
+  // No document yet: answer with the site's 404 page and a real 404 status,
+  // so search engines don't report a "Soft 404".
+  if (!result) notFound();
 
   const document = result;
 
