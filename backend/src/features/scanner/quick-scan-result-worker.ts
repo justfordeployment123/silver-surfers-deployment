@@ -12,6 +12,7 @@ import {
   downloadScannerS3Report,
   isScannerFailureEligibleForVpsFallback,
   loadSqsRuntime,
+  ownsScannerJobId,
   parseSqsResultBody,
   type ScannerSqsResultPayload,
 } from './scanner-client.ts';
@@ -76,12 +77,21 @@ export class QuickScanResultWorker {
           continue;
         }
 
+        let foreignCount = 0;
         for (const message of messages) {
           if (!this.running) {
             break;
           }
 
-          await this.handleMessage(runtime, client, message);
+          if (!(await this.handleMessage(runtime, client, message))) {
+            foreignCount += 1;
+          }
+        }
+
+        // Only another environment's results arrived: give its worker a
+        // moment to pick them up before polling again.
+        if (foreignCount === messages.length) {
+          await sleep(2_000);
         }
       } catch (error) {
         resultWorkerLogger.error('Quick scanner result worker poll failed.', {
@@ -109,7 +119,43 @@ export class QuickScanResultWorker {
     }));
   }
 
+  private async releaseMessage(
+    runtime: Awaited<ReturnType<typeof loadSqsRuntime>>,
+    client: InstanceType<Awaited<ReturnType<typeof loadSqsRuntime>>['SQSClient']>,
+    receiptHandle: string | undefined,
+  ): Promise<void> {
+    if (!receiptHandle || !env.scannerSqsQuickResultQueueUrl) {
+      return;
+    }
+
+    await client.send(new runtime.ChangeMessageVisibilityCommand({
+      QueueUrl: env.scannerSqsQuickResultQueueUrl,
+      ReceiptHandle: receiptHandle,
+      VisibilityTimeout: 0,
+    }));
+  }
+
+  // Staging and production share this result queue. A result for a job the
+  // other environment sent is handed straight back (made visible again)
+  // instead of being processed or deleted. Returns false in that case.
   private async handleMessage(
+    runtime: Awaited<ReturnType<typeof loadSqsRuntime>>,
+    client: InstanceType<Awaited<ReturnType<typeof loadSqsRuntime>>['SQSClient']>,
+    message: { Body?: string; ReceiptHandle?: string; MessageId?: string },
+    tag: string | undefined = env.scannerJobIdTag,
+    acceptUntagged: boolean = env.scannerAcceptUntaggedResults,
+  ): Promise<boolean> {
+    const scannerJobId = parseSqsResultBody(message.Body)?.scannerJobId;
+    if (scannerJobId && !ownsScannerJobId(scannerJobId, tag, acceptUntagged)) {
+      await this.releaseMessage(runtime, client, message.ReceiptHandle);
+      return false;
+    }
+
+    await this.processMessage(runtime, client, message);
+    return true;
+  }
+
+  private async processMessage(
     runtime: Awaited<ReturnType<typeof loadSqsRuntime>>,
     client: InstanceType<Awaited<ReturnType<typeof loadSqsRuntime>>['SQSClient']>,
     message: { Body?: string; ReceiptHandle?: string; MessageId?: string },

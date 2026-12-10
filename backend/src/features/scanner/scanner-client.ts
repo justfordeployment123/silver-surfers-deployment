@@ -247,8 +247,21 @@ function buildTimeoutMs(isLiteVersion: boolean): number {
   return isLiteVersion ? env.scannerLiteAuditTimeoutMs : env.scannerFullAuditTimeoutMs;
 }
 
-export function createScannerJobId(): string {
-  return `scan-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+export function createScannerJobId(tag: string | undefined = env.scannerJobIdTag): string {
+  const prefix = tag ? `scan-${tag}-` : 'scan-';
+  return `${prefix}${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+// Staging and production share the scanner SQS result queues, so a result
+// worker must only consume results for jobs its own environment sent.
+export function ownsScannerJobId(
+  scannerJobId: string,
+  tag: string | undefined = env.scannerJobIdTag,
+  acceptUntagged: boolean = env.scannerAcceptUntaggedResults,
+): boolean {
+  if (!tag) return true;
+  if (scannerJobId.startsWith(`scan-${tag}-`)) return true;
+  return acceptUntagged && /^scan-\d+-/.test(scannerJobId);
 }
 
 function resolveScannerQueueKind(request: ScannerServiceAuditRequest): 'quick' | 'full' {

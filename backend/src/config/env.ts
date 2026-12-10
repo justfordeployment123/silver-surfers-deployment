@@ -24,6 +24,13 @@ function parseBoundedNumber(value: string | undefined, fallback: number, minimum
     return Math.min(maximum, Math.max(minimum, parsed));
 }
 
+// Lowercase letters and digits only, so it is safe inside job ids and the
+// S3 keys the scanner builds from them.
+function parseScannerJobIdTag(value: string | undefined): string | undefined {
+    const tag = value?.trim().toLowerCase();
+    return tag && /^[a-z0-9]{1,12}$/.test(tag) ? tag : undefined;
+}
+
 function parseBoolean(value: string | undefined, fallback: boolean): boolean {
     if (value === undefined) {
         return fallback;
@@ -122,6 +129,13 @@ export interface AppEnv {
     scannerSqsWaitTimeSeconds: number;
     scannerSqsResultVisibilityTimeoutSeconds: number;
     scannerSqsResultWorkerEnabled: boolean;
+    // Environment label put in every scannerJobId (e.g. "stg", "prod"), so
+    // environments that share the scanner SQS queues only take their own
+    // results. Unset: no label, and every result is treated as this one's.
+    scannerJobIdTag?: string;
+    // With a tag set, also take results for unlabelled jobs (sent by older
+    // code before the label existed). Only the production side should.
+    scannerAcceptUntaggedResults: boolean;
     scannerSqsResultWorkerMaxMessages: number;
     scannerSqsResultWorkerVisibilityTimeoutSeconds: number;
     scannerSqsArtifactBucket?: string;
@@ -239,6 +253,8 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
         scannerSqsWaitTimeSeconds: parseBoundedNumber(source.SCANNER_SQS_WAIT_TIME_SECONDS, 20, 1, 20),
         scannerSqsResultVisibilityTimeoutSeconds: parseBoundedNumber(source.SCANNER_SQS_RESULT_VISIBILITY_TIMEOUT_SECONDS, 30, 5, 300),
         scannerSqsResultWorkerEnabled: parseBoolean(source.SCANNER_SQS_RESULT_WORKER_ENABLED, true),
+        scannerJobIdTag: parseScannerJobIdTag(source.SCANNER_JOB_ID_TAG),
+        scannerAcceptUntaggedResults: parseBoolean(source.SCANNER_ACCEPT_UNTAGGED_RESULTS, false),
         scannerSqsResultWorkerMaxMessages: parseBoundedNumber(source.SCANNER_SQS_RESULT_WORKER_MAX_MESSAGES, 1, 1, 10),
         scannerSqsResultWorkerVisibilityTimeoutSeconds: parseBoundedNumber(source.SCANNER_SQS_RESULT_WORKER_VISIBILITY_TIMEOUT_SECONDS, 900, 30, 3600),
         scannerSqsArtifactBucket: source.SCANNER_SQS_ARTIFACT_BUCKET?.trim() || source.AWS_S3_BUCKET?.trim() || undefined,
