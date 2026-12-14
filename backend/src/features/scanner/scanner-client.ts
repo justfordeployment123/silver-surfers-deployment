@@ -38,6 +38,8 @@ export interface ScannerServiceAuditRequest {
     wcagStandard?: string;
     conformanceLevel?: string;
   };
+  // Hold the job back on the queue for this long before a scanner takes it.
+  delaySeconds?: number;
 }
 
 export interface ScannerFullAuditBatchTarget {
@@ -565,6 +567,7 @@ export async function dispatchScannerAuditJob(request: ScannerServiceAuditReques
   await client.send(new runtime.SendMessageCommand({
     QueueUrl: jobQueueUrl,
     MessageBody: JSON.stringify(body),
+    ...(request.delaySeconds ? { DelaySeconds: request.delaySeconds } : {}),
   }));
 
   return {

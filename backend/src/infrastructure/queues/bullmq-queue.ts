@@ -77,6 +77,28 @@ function normalizeJobPayload(jobData: QueueJobInput): QueueJobInput {
   return JSON.parse(JSON.stringify(jobData)) as QueueJobInput;
 }
 
+// Options for a newly added BullMQ job. delayMs holds it back before a worker
+// may take it (used to pace admin bulk scans).
+export function buildBullJobOptions(
+  jobId: string,
+  jobData: QueueJobInput,
+  settings: { maxAttempts: number; retryDelay: number },
+): Record<string, unknown> {
+  const delayMs = Number(jobData.delayMs) || 0;
+  return {
+    jobId,
+    attempts: settings.maxAttempts,
+    backoff: {
+      type: 'exponential',
+      delay: settings.retryDelay,
+    },
+    removeOnComplete: false,
+    removeOnFail: false,
+    priority: typeof jobData.priority === 'number' ? Number(jobData.priority) : 0,
+    ...(delayMs > 0 ? { delay: delayMs } : {}),
+  };
+}
+
 function buildReportDirectory(reportStorage: QueueResult['reportStorage'], fallback: string | undefined): string | undefined {
   if (reportStorage?.provider === 's3' && reportStorage.bucket && reportStorage.prefix) {
     return `s3://${reportStorage.bucket}/${reportStorage.prefix}`;
@@ -300,17 +322,10 @@ export class BullMqQueue implements JobQueue {
       }
     }
 
-    await this.#queue!.add(this.#jobType, serializedPayload, {
-      jobId: job.taskId,
-      attempts: job.maxAttempts ?? this.#options.maxRetries,
-      backoff: {
-        type: 'exponential',
-        delay: this.#options.retryDelay,
-      },
-      removeOnComplete: false,
-      removeOnFail: false,
-      priority: typeof jobData.priority === 'number' ? Number(jobData.priority) : 0,
-    });
+    await this.#queue!.add(this.#jobType, serializedPayload, buildBullJobOptions(job.taskId, jobData, {
+      maxAttempts: job.maxAttempts ?? this.#options.maxRetries,
+      retryDelay: this.#options.retryDelay,
+    }));
 
     this.#logger.info('BullMQ job queued.', {
       taskId: job.taskId,

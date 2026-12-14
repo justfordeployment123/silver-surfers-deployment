@@ -118,7 +118,7 @@ export default function AdminBulkQuickScans() {
           <p style={{ fontWeight: 600, marginBottom: '8px', color: 'var(--t8)' }}>How it works</p>
           <ul style={{ paddingLeft: '16px', display: 'flex', flexDirection: 'column', gap: '4px' }}>
             <li>Enter one URL per line (up to {MAX_URLS} URLs)</li>
-            <li>All scans will be queued and processed serially</li>
+            <li>Large batches start a few at a time, so sites are less likely to block the scanner</li>
             <li>Each scan will send results to the specified email address</li>
             <li>URLs scanned in the last 24 hours will be automatically skipped</li>
           </ul>

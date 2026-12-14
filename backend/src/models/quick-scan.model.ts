@@ -107,6 +107,10 @@ const quickScanSchema = new mongoose.Schema({
     type: Number,
     default: 0,
   },
+  scannerRetryCount: {
+    type: Number,
+    default: 0,
+  },
   scannerAttemptHistory: {
     type: [mongoose.Schema.Types.Mixed],
     default: [],

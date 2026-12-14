@@ -136,6 +136,12 @@ export interface AppEnv {
     // With a tag set, also take results for unlabelled jobs (sent by older
     // code before the label existed). Only the production side should.
     scannerAcceptUntaggedResults: boolean;
+    // How many times a quick scan that timed out or met a bot check is tried
+    // again (0 turns it off), and how long to wait first.
+    scannerQuickRetryMaxAttempts: number;
+    scannerQuickRetryDelaySeconds: number;
+    // Admin bulk quick scans started per minute (0 sends them all at once).
+    adminBulkQuickScansPerMinute: number;
     scannerSqsResultWorkerMaxMessages: number;
     scannerSqsResultWorkerVisibilityTimeoutSeconds: number;
     scannerSqsArtifactBucket?: string;
@@ -255,6 +261,9 @@ export function readEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
         scannerSqsResultWorkerEnabled: parseBoolean(source.SCANNER_SQS_RESULT_WORKER_ENABLED, true),
         scannerJobIdTag: parseScannerJobIdTag(source.SCANNER_JOB_ID_TAG),
         scannerAcceptUntaggedResults: parseBoolean(source.SCANNER_ACCEPT_UNTAGGED_RESULTS, false),
+        scannerQuickRetryMaxAttempts: parseBoundedNumber(source.SCANNER_QUICK_RETRY_MAX_ATTEMPTS, 1, 0, 3),
+        scannerQuickRetryDelaySeconds: parseBoundedNumber(source.SCANNER_QUICK_RETRY_DELAY_SECONDS, 60, 0, 900),
+        adminBulkQuickScansPerMinute: parseBoundedNumber(source.ADMIN_BULK_QUICK_SCANS_PER_MINUTE, 10, 0, 600),
         scannerSqsResultWorkerMaxMessages: parseBoundedNumber(source.SCANNER_SQS_RESULT_WORKER_MAX_MESSAGES, 1, 1, 10),
         scannerSqsResultWorkerVisibilityTimeoutSeconds: parseBoundedNumber(source.SCANNER_SQS_RESULT_WORKER_VISIBILITY_TIMEOUT_SECONDS, 900, 30, 3600),
         scannerSqsArtifactBucket: source.SCANNER_SQS_ARTIFACT_BUCKET?.trim() || source.AWS_S3_BUCKET?.trim() || undefined,

@@ -10,6 +10,7 @@ import { buildCandidateUrls, precheckCandidateUrl } from '../audits/precheck.ser
 import { getAuditQueues } from '../audits/audits.runtime.ts';
 import { getPlanById } from '../billing/subscription-plans.ts';
 import { addAccountStatusToScans, getUserIdsForAccountStatus, parseAccountStatusFilter } from './admin-account-status.ts';
+import { bulkScanPacer } from './bulk-scan-pacer.ts';
 
 const MANAGEABLE_SUBSCRIPTION_STATUSES = ['active', 'trialing', 'past_due', 'unpaid', 'incomplete', 'paused'];
 const TERMINAL_STRIPE_SUBSCRIPTION_STATUSES = new Set(['canceled', 'incomplete_expired']);
@@ -259,6 +260,7 @@ export async function bulkQuickScans(request: Request, response: Response): Prom
     const { quickScanQueue } = getAuditQueues();
     const results: Array<Record<string, unknown>> = [];
     const normalizedEmail = String(email).trim().toLowerCase();
+    let longestWaitMs = 0;
 
     for (const rawUrl of urls) {
       try {
@@ -288,7 +290,11 @@ export async function bulkQuickScans(request: Request, response: Response): Prom
         });
 
         const taskId = createTaskId();
+        // Large batches start a few at a time (see bulk-scan-pacer.ts).
+        const delayMs = bulkScanPacer.reserve(Date.now(), env.adminBulkQuickScansPerMinute);
+        longestWaitMs = Math.max(longestWaitMs, delayMs);
         await quickScanQueue.addJob({
+          delayMs,
           email: normalizedEmail,
           url: reachableUrl.finalUrl,
           firstName: firstName || '',
@@ -323,9 +329,14 @@ export async function bulkQuickScans(request: Request, response: Response): Prom
       }
     }
 
+    const queued = `Queued ${results.filter((item) => item.success).length} of ${urls.length} quick scans.`;
+    const pace = longestWaitMs >= 60_000
+      ? ` They start ${env.adminBulkQuickScansPerMinute} a minute, the last in about ${Math.ceil(longestWaitMs / 60_000)} minutes.`
+      : '';
+
     response.json({
       success: true,
-      message: `Queued ${results.filter((item) => item.success).length} of ${urls.length} quick scans.`,
+      message: `${queued}${pace}`,
       results,
     });
   } catch (error) {

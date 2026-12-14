@@ -1,6 +1,7 @@
 import { env } from '../../config/env.ts';
 import { logger } from '../../config/logger.ts';
 import {
+  buildQuickScanDispatchRequest,
   buildQuickScanJobFromRecord,
   completeQuickScanFromStoredReport,
   completeQuickScanFromAuditResult,
@@ -16,6 +17,7 @@ import {
   parseSqsResultBody,
   type ScannerSqsResultPayload,
 } from './scanner-client.ts';
+import { isScannerFailureWorthRetrying, retryDelaySeconds } from './quick-scan-retry.ts';
 
 const resultWorkerLogger = logger.child('feature:scanner:quick-result-worker');
 
@@ -102,6 +104,72 @@ export class QuickScanResultWorker {
     }
 
     resultWorkerLogger.info('Quick scanner result worker stopped.');
+  }
+
+  // Sends the same scan to the scanner once more, after a short wait. Returns
+  // false if it could not be queued, so the failure is recorded as usual.
+  private async queueRetry(
+    record: any,
+    quickScanId: string | undefined,
+    payload: ScannerSqsResultPayload,
+    errorMessage: string,
+  ): Promise<boolean> {
+    const errorCode = payload.errorCode || 'SCANNER_WORKER_FAILED';
+    const retryScannerJobId = createScannerJobId();
+    const delaySeconds = retryDelaySeconds(errorCode, env.scannerQuickRetryDelaySeconds);
+
+    try {
+      const QuickScan = await getQuickScanModel();
+      // The new job id is saved before sending, so its result can always be
+      // matched. scannerResultAt is cleared so stale-scan recovery still
+      // watches this record if the retry is never answered.
+      await QuickScan.updateOne({ _id: quickScanId }, {
+        $set: {
+          status: 'processing',
+          emailStatus: 'pending',
+          scannerJobId: retryScannerJobId,
+          scannerQueueStatus: 'queued',
+          scannerResultAt: null,
+          scannerErrorCode: errorCode,
+        },
+        $inc: { scannerRetryCount: 1 },
+        $push: {
+          scannerAttemptHistory: {
+            scannerJobId: payload.scannerJobId,
+            scannerTier: 'aws',
+            queueKind: 'quick',
+            status: 'failed',
+            errorCode,
+            error: errorMessage,
+            completedAt: new Date(),
+          },
+        },
+      });
+
+      const dispatchResult = await dispatchScannerAuditJob({
+        ...buildQuickScanDispatchRequest(buildQuickScanJobFromRecord(record), retryScannerJobId),
+        delaySeconds,
+      });
+      if (!dispatchResult.success) {
+        throw new Error(dispatchResult.error || 'The retry could not be queued.');
+      }
+
+      resultWorkerLogger.warn('Quick scan failed; queued one more attempt.', {
+        quickScanId,
+        originalScannerJobId: payload.scannerJobId,
+        retryScannerJobId,
+        errorCode,
+        delaySeconds,
+      });
+      return true;
+    } catch (error) {
+      resultWorkerLogger.error('Failed to queue quick scan retry.', {
+        quickScanId,
+        scannerJobId: payload.scannerJobId,
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return false;
+    }
   }
 
   private async deleteMessage(
@@ -207,7 +275,29 @@ export class QuickScanResultWorker {
     if (!payload.success) {
       const errorMessage = buildAuditFailureMessage(payload);
       const fallbackCount = Number(record.scannerFallbackCount || 0);
+      const retryCount = Number(record.scannerRetryCount || 0);
       const isVpsResult = payload.scannerTier === 'vps' || record.scannerTier === 'vps';
+
+      // A late copy of the first attempt's failure must not cancel the retry
+      // that is already running.
+      if (retryCount > 0 && record.scannerJobId && record.scannerJobId !== payload.scannerJobId) {
+        resultWorkerLogger.info('Discarding failure from a superseded quick scan attempt.', {
+          quickScanId,
+          scannerJobId: payload.scannerJobId,
+        });
+        await this.deleteMessage(runtime, client, message.ReceiptHandle);
+        return;
+      }
+
+      const shouldRetry = retryCount < env.scannerQuickRetryMaxAttempts
+        && !isVpsResult
+        && (record.status === 'processing' || record.status === 'queued')
+        && isScannerFailureWorthRetrying(payload);
+
+      if (shouldRetry && await this.queueRetry(record, quickScanId, payload, errorMessage)) {
+        await this.deleteMessage(runtime, client, message.ReceiptHandle);
+        return;
+      }
       const shouldFallbackToVps = env.scannerFallbackToVpsEnabled
         && Boolean(env.scannerSqsVpsQuickJobQueueUrl)
         && fallbackCount < env.scannerFallbackMaxAttempts

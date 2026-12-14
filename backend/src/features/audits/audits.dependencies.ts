@@ -112,6 +112,7 @@ export interface QuickScanDocument {
   scannerErrorCode?: string | null;
   scannerArtifact?: Record<string, unknown>;
   scannerFallbackCount?: number;
+  scannerRetryCount?: number;
   scannerAttemptHistory?: Array<Record<string, unknown>>;
   scanScore?: number | null;
   scoreCard?: AuditScorecard;

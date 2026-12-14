@@ -8,6 +8,7 @@ import {
   createScannerJobId,
   dispatchScannerAuditJob,
   requestScannerAudit,
+  type ScannerServiceAuditRequest,
   type ScannerServiceAuditSuccess,
 } from '../scanner/scanner-client.ts';
 import { buildAuditScorecard } from './audit-scorecard.ts';
@@ -129,6 +130,43 @@ export function buildQuickScanJobFromRecord(record: {
     selectedDevice: normalizeQuickScanDevice(record.device),
     wcagStandard: optionalString(record.wcagStandard),
     conformanceLevel: optionalString(record.conformanceLevel),
+  };
+}
+
+// What a quick scan asks the scanner for. The automatic retry uses it too, so a
+// second attempt is identical to the first.
+export function buildQuickScanDispatchRequest(
+  job: QuickScanJobPayload,
+  scannerJobId: string,
+): ScannerServiceAuditRequest {
+  const fullName = [job.firstName, job.lastName].filter(Boolean).join(' ') || 'Valued Customer';
+  return {
+    url: job.url,
+    device: normalizeQuickScanDevice(job.selectedDevice),
+    format: 'json',
+    isLiteVersion: true,
+    includeReport: true,
+    scannerQueue: 'quick',
+    scannerJobId,
+    reportGeneration: {
+      enabled: true,
+      email: job.email,
+      quickScanId: job.quickScanId,
+      url: job.url,
+      fullName,
+      // Client-reported UAT: a quick scan run against a non-default
+      // standard (e.g. "WCAG 2.2 Level A") still printed "Evaluated
+      // against: Full Combined" on the delivered PDF. wcagFilter below
+      // (version/level) only scopes which axe rules run and which
+      // matrix rows print — it never reached the scanner-orchestrated
+      // report worker's report-label text, which reads the raw
+      // wcagStandard/conformanceLevel values instead (see
+      // describeWcagStandardLabel). Threading them through here lets
+      // sqs_worker.py pass them on to generate-quick-scan-report.mjs.
+      ...(job.wcagStandard ? { wcagStandard: job.wcagStandard } : {}),
+      ...(job.conformanceLevel ? { conformanceLevel: job.conformanceLevel } : {}),
+    },
+    wcagFilter: resolveWcagMatrixFilterOptions(job.wcagStandard, job.conformanceLevel),
   };
 }
 
@@ -513,6 +551,7 @@ export async function runQuickScanProcess(payload: QueueJobInput): Promise<Queue
             fallbackScannerJobId: undefined,
             scannerTier: 'aws',
             scannerFallbackCount: 0,
+            scannerRetryCount: 0,
             scannerQueueStatus: 'pending',
             scannerErrorCode: undefined,
             scannerArtifact: undefined,
@@ -535,34 +574,7 @@ export async function runQuickScanProcess(payload: QueueJobInput): Promise<Queue
         });
       }
 
-      const dispatchResult = await dispatchScannerAuditJob({
-        url: job.url,
-        device: normalizeQuickScanDevice(job.selectedDevice),
-        format: 'json',
-        isLiteVersion: true,
-        includeReport: true,
-        scannerQueue: 'quick',
-        scannerJobId,
-        reportGeneration: {
-          enabled: true,
-          email: job.email,
-          quickScanId: job.quickScanId,
-          url: job.url,
-          fullName,
-          // Client-reported UAT: a quick scan run against a non-default
-          // standard (e.g. "WCAG 2.2 Level A") still printed "Evaluated
-          // against: Full Combined" on the delivered PDF. wcagFilter below
-          // (version/level) only scopes which axe rules run and which
-          // matrix rows print — it never reached the scanner-orchestrated
-          // report worker's report-label text, which reads the raw
-          // wcagStandard/conformanceLevel values instead (see
-          // describeWcagStandardLabel). Threading them through here lets
-          // sqs_worker.py pass them on to generate-quick-scan-report.mjs.
-          ...(job.wcagStandard ? { wcagStandard: job.wcagStandard } : {}),
-          ...(job.conformanceLevel ? { conformanceLevel: job.conformanceLevel } : {}),
-        },
-        wcagFilter: resolveWcagMatrixFilterOptions(job.wcagStandard, job.conformanceLevel),
-      });
+      const dispatchResult = await dispatchScannerAuditJob(buildQuickScanDispatchRequest(job, scannerJobId));
 
       if (!dispatchResult.success) {
         throw new Error(mapScannerError(dispatchResult.errorCode, dispatchResult.error));
