@@ -165,7 +165,9 @@ def _collect_dom_readiness(page) -> Dict[str, Any]:
                     stylesReady: Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(e => e.sheet || e.disabled),
                     visibleImagesReady: Array.from(document.images).every(e => {
                         const r = e.getBoundingClientRect();
-                        return r.bottom <= 0 || r.top >= innerHeight || r.width === 0 || e.complete;
+                        // Off to the side counts as hidden too: carousel slides
+                        // beyond the screen edge are never lazy-loaded.
+                        return r.bottom <= 0 || r.top >= innerHeight || r.right <= 0 || r.left >= innerWidth || r.width === 0 || e.complete;
                     }),
                     challengeDetected: /^(verify you are human|checking your browser|performing security verification)/i.test(text.trim()) && text.length < 2000,
                     layoutSignature: Array.from(document.querySelectorAll('main, header, h1, form')).slice(0, 12).map(e => {
@@ -416,6 +418,8 @@ def _run_camoufox_audit_once(
                 + json.dumps(
                     {
                         "ready": readiness.get("auditableReady"),
+                        "mode": readiness.get("readinessMode"),
+                        "pendingResources": readiness.get("pendingResources"),
                         "url": readiness.get("url"),
                         "title": readiness.get("title"),
                         "readyState": readiness.get("readyState"),

@@ -23,11 +23,29 @@ def is_empty_document(metrics, status, has_frames):
             and all(metrics.get(key, 0) == 0 for key in ("links", "buttons", "controls", "media", "headings")))
 
 
+# After SOFT_AFTER_MS, a page with real content that has been loaded and
+# unchanged for SOFT_STABLE_MS is audited even if some resources never finish
+# (lazy carousel images, a stylesheet or font that fails to load). Heavy sites
+# otherwise never pass (2026-12-15: Booking, Amtrak, HEB, Oura). Challenges,
+# empty documents, redirects and HTTP errors still never pass.
+SOFT_AFTER_MS = 15000
+SOFT_STABLE_MS = 3000
+
+
 def wait_for_ready(page, collect, latest_response, timeout_ms=45000):
-    deadline = time.monotonic() + timeout_ms / 1000
+    started = time.monotonic()
+    deadline = started + timeout_ms / 1000
     previous = None
     stable_since = None
+    soft_previous = None
+    soft_stable_since = None
     metrics = {}
+
+    def ready(mode):
+        pending = [name for name in ("fontsReady", "visibleImagesReady", "stylesReady") if not metrics.get(name, False)]
+        return {**metrics, "auditableReady": True, "readinessMode": mode,
+                "readyAfterSeconds": round(time.monotonic() - started, 1), "pendingResources": pending}
+
     while True:
         metrics = collect(page)
         response = latest_response()
@@ -49,12 +67,23 @@ def wait_for_ready(page, collect, latest_response, timeout_ms=45000):
                 if signature != previous:
                     stable_since = time.monotonic()
                 elif stable_since is not None and time.monotonic() - stable_since >= 1.5:
-                    return {**metrics, "auditableReady": True}
+                    return ready("strict")
                 previous = signature
             else:
                 previous, stable_since = None, None
+            if content and loaded:
+                if signature != soft_previous:
+                    soft_stable_since = time.monotonic()
+                elif (soft_stable_since is not None
+                      and time.monotonic() - started >= SOFT_AFTER_MS / 1000
+                      and time.monotonic() - soft_stable_since >= SOFT_STABLE_MS / 1000):
+                    return ready("soft")
+                soft_previous = signature
+            else:
+                soft_previous, soft_stable_since = None, None
         if challenge or 300 <= status < 400:
             previous, stable_since = None, None
+            soft_previous, soft_stable_since = None, None
         if time.monotonic() >= deadline:
             return {**metrics, "auditableReady": False, "readinessError": reason}
         try:

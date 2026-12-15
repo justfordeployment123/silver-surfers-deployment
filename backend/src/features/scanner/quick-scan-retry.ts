@@ -1,12 +1,9 @@
 // Which failed quick scans are worth a second try on the same scanner, and how
-// long to wait first. Client, 2026-12-15: many scans in large batches failed
-// because a page did not load in time or met a bot check.
+// long to wait first. Only temporary trouble is retried. On 2026-12-15,
+// retrying pages that never settled or met a bot check rescued 1 scan in 56
+// while doubling the load on the scanner, so those fail straight away.
 
 const RETRY_CODES = new Set([
-  'PAGE_NOT_READY',
-  'BOT_CHALLENGE',
-  'REDIRECT_NOT_SETTLED',
-  'EMPTY_DOCUMENT',
   'RATE_LIMITED',
   'SCAN_TIMEOUT',
   'REQUEST_TIMEOUT',

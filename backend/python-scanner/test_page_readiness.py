@@ -47,6 +47,45 @@ class ReadinessTests(unittest.TestCase):
         r = self.run_gate([self.content(layoutSignature=str(i)) for i in range(12)], [200])
         self.assertFalse(r['auditableReady'])
 
+    # 2026-12-15: heavy sites (Booking, Amtrak, HEB) loaded fully but some
+    # lazy images, fonts or stylesheets never finished, so they could never
+    # be scored. After a soft wait, real content that has stopped changing is
+    # enough. Bot checks, empty pages and errors still never pass.
+    def test_loaded_page_with_unfinished_resources_passes_after_soft_wait(self):
+        for changes in ({'visibleImagesReady': False}, {'stylesReady': False}, {'fontsReady': False}):
+            r = self.run_gate([self.content(**changes)], [200], timeout=45000)
+            self.assertTrue(r['auditableReady'], changes)
+            self.assertEqual(r['readinessMode'], 'soft')
+
+    def test_fully_ready_page_still_passes_at_once(self):
+        r = self.run_gate([self.content()], [200], timeout=45000)
+        self.assertTrue(r['auditableReady'])
+        self.assertEqual(r['readinessMode'], 'strict')
+
+    def test_soft_pass_needs_the_page_to_stop_changing(self):
+        r = self.run_gate([self.content(visibleImagesReady=False, layoutSignature=str(i)) for i in range(200)], [200], timeout=45000)
+        self.assertFalse(r['auditableReady'])
+
+    def test_soft_pass_never_lets_through_challenges_or_empty_pages(self):
+        for snapshot in (
+            self.content(title='Just a moment...', visibleImagesReady=False),
+            self.content(domCount=9, bodyChars=0, visibleImagesReady=False),
+            self.content(readyState='loading', visibleImagesReady=False),
+        ):
+            self.assertFalse(self.run_gate([snapshot], [200], timeout=45000)['auditableReady'], snapshot)
+        self.assertFalse(self.run_gate([self.content(visibleImagesReady=False)], [403], timeout=45000)['auditableReady'])
+        self.assertFalse(self.run_gate([self.content(visibleImagesReady=False)], [301], timeout=45000)['auditableReady'])
+
+    def test_soft_pass_waits_at_least_the_soft_window(self):
+        r = self.run_gate([self.content(visibleImagesReady=False)], [200], timeout=45000)
+        self.assertGreaterEqual(r['readyAfterSeconds'], 15)
+        self.assertLess(r['readyAfterSeconds'], 20)
+
+    def test_carousel_images_off_to_the_side_do_not_count_as_visible(self):
+        from pathlib import Path
+        source = Path(__file__).with_name('camoufox_auditor.py').read_text(encoding='utf8')
+        self.assertIn('r.right <= 0 || r.left >= innerWidth', source)
+
 
 if __name__ == '__main__':
     unittest.main()

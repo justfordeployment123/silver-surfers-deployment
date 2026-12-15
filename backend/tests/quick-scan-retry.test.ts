@@ -62,11 +62,12 @@ test('retry settings default to one retry after a minute and can be turned off',
 });
 
 test('only failures that can pass on a second try are retried', () => {
-  for (const errorCode of ['PAGE_NOT_READY', 'BOT_CHALLENGE', 'REDIRECT_NOT_SETTLED', 'EMPTY_DOCUMENT', 'RATE_LIMITED', 'SCAN_TIMEOUT', 'REQUEST_TIMEOUT', 'SERVICE_UNAVAILABLE', 'SCANNER_BROWSER_UNAVAILABLE']) {
+  for (const errorCode of ['RATE_LIMITED', 'SCAN_TIMEOUT', 'REQUEST_TIMEOUT', 'SERVICE_UNAVAILABLE', 'SERVER_ERROR', 'SCANNER_BROWSER_UNAVAILABLE', 'SCANNER_BROWSER_LAUNCH_FAILED']) {
     assert.equal(isScannerFailureWorthRetrying({ errorCode }), true, errorCode);
   }
   assert.equal(isScannerFailureWorthRetrying({ errorCode: 'SCANNER_WORKER_FAILED', error: 'Page.goto: Timeout 30000ms exceeded' }), true);
-  for (const errorCode of ['ACCESS_DENIED', 'CROSS_DOMAIN_REDIRECT', 'PAGE_NOT_FOUND', 'PAGE_HTTP_ERROR', 'ORIGIN_TLS_ERROR', 'NON_HTML', 'TLS_HANDSHAKE_ERROR', 'SSL_ERROR_UNKNOWN', 'SOMETHING_NEW']) {
+  // Same-page failures repeat on a second try (1 rescued in 56 on 2026-12-15).
+  for (const errorCode of ['PAGE_NOT_READY', 'BOT_CHALLENGE', 'REDIRECT_NOT_SETTLED', 'EMPTY_DOCUMENT', 'ACCESS_DENIED', 'CROSS_DOMAIN_REDIRECT', 'PAGE_NOT_FOUND', 'PAGE_HTTP_ERROR', 'ORIGIN_TLS_ERROR', 'NON_HTML', 'TLS_HANDSHAKE_ERROR', 'SSL_ERROR_UNKNOWN', 'SOMETHING_NEW']) {
     assert.equal(isScannerFailureWorthRetrying({ errorCode }), false, errorCode);
   }
   // A site that refuses the connection or has no DNS will do so again.
@@ -84,7 +85,7 @@ test('a rate limited site is given longer before the retry', () => {
 
 test('a timed out scan is queued once more instead of being marked failed', async (t) => {
   const { sent, writes } = setup(t, record());
-  const actions = await deliver(failure('PAGE_NOT_READY'));
+  const actions = await deliver(failure('SCAN_TIMEOUT'));
 
   assert.equal(sent.length, 1);
   assert.equal(sent[0].QueueUrl, JOB_QUEUE);
@@ -107,7 +108,7 @@ test('the retry asks for exactly what the first attempt asked for', async (t) =>
   const sent = captureSqs();
   captureRecordWrites(record());
   await runQuickScanProcess({ email: 'owner@example.com', url: 'https://example.com/', firstName: 'Ada', lastName: 'Lovelace', quickScanId: ID, selectedDevice: 'mobile', wcagStandard: 'wcag22', conformanceLevel: 'A' });
-  await deliver(failure('PAGE_NOT_READY'));
+  await deliver(failure('SCAN_TIMEOUT'));
 
   assert.equal(sent.length, 2);
   const [first, retry] = sent.map((input) => {
@@ -119,29 +120,32 @@ test('the retry asks for exactly what the first attempt asked for', async (t) =>
 
 test('a retry that fails too is marked failed', async (t) => {
   const { sent, writes } = setup(t, record({ scannerRetryCount: 1, scannerJobId: 'scan-1796000000001-retry' }));
-  await deliver(failure('PAGE_NOT_READY', 'scan-1796000000001-retry'));
+  await deliver(failure('SCAN_TIMEOUT', 'scan-1796000000001-retry'));
   assert.equal(sent.length, 0);
   assert.equal(finalFields(writes).status, 'failed');
-  assert.equal(finalFields(writes).scannerErrorCode, 'PAGE_NOT_READY');
+  assert.equal(finalFields(writes).scannerErrorCode, 'SCAN_TIMEOUT');
 });
 
 test('failures that would repeat are marked failed straight away', async (t) => {
-  const { sent, writes } = setup(t, record());
-  await deliver(failure('ACCESS_DENIED', FIRST, 'Page returned HTTP 403 during navigation. URL skipped.'));
-  assert.equal(sent.length, 0);
-  assert.equal(finalFields(writes).status, 'failed');
+  for (const [errorCode, error] of [['ACCESS_DENIED', 'Page returned HTTP 403 during navigation. URL skipped.'], ['PAGE_NOT_READY', TIMEOUT], ['BOT_CHALLENGE', TIMEOUT]]) {
+    const { sent, writes } = setup(t, record());
+    await deliver(failure(errorCode, FIRST, error));
+    assert.equal(sent.length, 0, errorCode);
+    assert.equal(finalFields(writes).status, 'failed', errorCode);
+    mock.restoreAll();
+  }
 });
 
 test('setting the retry count to zero restores the old behaviour', async (t) => {
   const { sent, writes } = setup(t, record(), { scannerQuickRetryMaxAttempts: 0 });
-  await deliver(failure('PAGE_NOT_READY'));
+  await deliver(failure('SCAN_TIMEOUT'));
   assert.equal(sent.length, 0);
   assert.equal(finalFields(writes).status, 'failed');
 });
 
 test('a late second copy of the first failure does not cancel the retry', async (t) => {
   const { sent, writes } = setup(t, record({ scannerRetryCount: 1, scannerJobId: 'scan-1796000000001-retry' }));
-  const actions = await deliver(failure('PAGE_NOT_READY', FIRST));
+  const actions = await deliver(failure('SCAN_TIMEOUT', FIRST));
   assert.equal(sent.length, 0);
   assert.equal(writes.length, 0);
   assert.deepEqual(actions, ['delete']);
@@ -149,13 +153,13 @@ test('a late second copy of the first failure does not cancel the retry', async 
 
 test('a scan already marked failed is not brought back', async (t) => {
   const { sent } = setup(t, record({ status: 'failed' }));
-  await deliver(failure('PAGE_NOT_READY'));
+  await deliver(failure('SCAN_TIMEOUT'));
   assert.equal(sent.length, 0);
 });
 
 test('a backup scanner result is not retried', async (t) => {
   const { sent, writes } = setup(t, record({ scannerTier: 'vps', scannerFallbackCount: 1 }));
-  await deliver(failure('PAGE_NOT_READY', FIRST, TIMEOUT, { scannerTier: 'vps' }));
+  await deliver(failure('SCAN_TIMEOUT', FIRST, TIMEOUT, { scannerTier: 'vps' }));
   assert.equal(sent.length, 0);
   assert.equal(finalFields(writes).status, 'failed');
 });
@@ -164,7 +168,7 @@ test('if the retry cannot be queued the scan is marked failed', async (t) => {
   useScannerSettings(t, { scannerQuickRetryMaxAttempts: 1, scannerSqsQuickJobQueueUrl: undefined, scannerSqsJobQueueUrl: undefined });
   const sent = captureSqs();
   const writes = captureRecordWrites(record());
-  await deliver(failure('PAGE_NOT_READY'));
+  await deliver(failure('SCAN_TIMEOUT'));
   assert.equal(sent.length, 0);
   assert.equal(finalFields(writes).status, 'failed');
 });
