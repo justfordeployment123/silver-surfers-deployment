@@ -1,3 +1,4 @@
+import { dispatchLimits } from '../scanner/scan-cooldown.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -574,7 +575,14 @@ export async function runQuickScanProcess(payload: QueueJobInput): Promise<Queue
         });
       }
 
-      const dispatchResult = await dispatchScannerAuditJob(buildQuickScanDispatchRequest(job, scannerJobId));
+      const limits = await dispatchLimits(job.url);
+      quickScanLogger.info('Quick scan dispatch limits', { scannerJobId, ...limits });
+      if (limits.delaySeconds > 900) throw new Error('Website rate limit exceeds queue delay budget.');
+      const dispatchResult = await dispatchScannerAuditJob({
+        ...buildQuickScanDispatchRequest(job, scannerJobId),
+        ...(limits.delaySeconds ? { delaySeconds: limits.delaySeconds } : {}),
+        ...(limits.pauseProxy ? { pauseProxy: true } : {}),
+      });
 
       if (!dispatchResult.success) {
         throw new Error(mapScannerError(dispatchResult.errorCode, dispatchResult.error));
