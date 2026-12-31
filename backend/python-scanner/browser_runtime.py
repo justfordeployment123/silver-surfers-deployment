@@ -45,7 +45,7 @@ def browser_options(env=None, *, use_proxy=None, proxy_session=None):
         options["proxy"] = {"server": server}
         if username:
             options["proxy"].update(username=username, password=password)
-        options["geoip"] = True
+        options["geoip"] = env.get("SCANNER_PROXY_GEOIP", "true").lower() == "true"
     return options
 
 
@@ -79,7 +79,10 @@ def scanner_browser(device=None, *, use_proxy=None, proxy_session=None):
                          "navigator.maxTouchPoints": 1 if device.get("has_touch") else 0}
     metadata = verify_browser()
     print("Scanner browser runtime: " + json.dumps({**metadata, "mode": os.getenv("SCANNER_BROWSER_MODE", "headless"), "proxyEnabled": "proxy" in options}))
+    from scan_diagnostics import emit
+    emit("browser_start", geoip=bool(options.get("geoip")), viaProxy="proxy" in options)
     with Camoufox(**options) as browser:
+        emit("browser_ready", viaProxy="proxy" in options)
         yield browser
 
 

@@ -23,6 +23,7 @@ const MAX_DELAY_SECONDS = 900;
 
 export function isScannerFailureWorthRetrying(failure: { errorCode?: string; error?: string }): boolean {
   const code = String(failure.errorCode || 'SCANNER_WORKER_FAILED').toUpperCase();
+  if (code === 'SCANNER_WORKER_FAILED' && /InvalidProxy|failed to connect to proxy/i.test(String(failure.error || ''))) return false;
   if (!RETRY_CODES.has(code)) return false;
   return !(code === 'SCANNER_WORKER_FAILED' && PERMANENT_ERROR.test(String(failure.error || '')));
 }

@@ -20,3 +20,16 @@ class BatchDiagnostics(unittest.TestCase):
     def test_safe_transport(self):
         self.assertEqual(transport_reason("net::ERR_FAILED"),"ERR_FAILED")
         self.assertEqual(transport_reason("secret@example.org"),"UNKNOWN_TRANSPORT")
+
+class ProxyStartupTests(unittest.TestCase):
+    def test_proxy_error_is_safe_and_terminal(self):
+        from proxy_fallback import run_with_proxy_fallback
+        class InvalidProxy(Exception): pass
+        def attempt(proxy):
+            if proxy:
+                raise InvalidProxy("http://user:secret@host")
+            return {"success":False,"errorCode":"ACCESS_DENIED"}
+        result=run_with_proxy_fallback(attempt,"fallback")
+        self.assertEqual(result["errorCode"],"PROXY_CONNECT_FAILED")
+        self.assertEqual(result["directErrorCode"],"ACCESS_DENIED")
+        self.assertNotIn("secret",str(result))

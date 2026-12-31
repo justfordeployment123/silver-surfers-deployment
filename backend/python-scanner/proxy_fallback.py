@@ -138,6 +138,21 @@ def run_with_proxy_fallback(attempt, mode, *, site_url=None):
     full_scan = active_full_scan.get()
     if full_scan is not None and mode != "off":
         return full_scan.run(attempt, site_url)
+    original = attempt
+
+    def attempt(enabled):
+        try:
+            return original(enabled)
+        except Exception as exc:
+            if not enabled or type(exc).__name__ != "InvalidProxy":
+                raise
+            cause = exc.__cause__
+            emit("proxy_connection_failed", reason=transport_reason(cause or exc),
+                 country=proxy_country_context.get(), stageName="browser_setup",
+                 gatewayStatus=next((int(n) for n in re.findall(r"\b(403|407|429|502|503|504)\b", str(cause))), None))
+            return {"success": False, "errorCode": "PROXY_CONNECT_FAILED",
+                    "error": "Proxy setup failed before the website could be audited."}
+
     countries = proxy_countries() if mode != "off" else []
     if countries:
         return _run_country_pool(attempt, mode, countries)

@@ -28,6 +28,7 @@ class BrowserRuntimeTests(unittest.TestCase):
         env = {"SCANNER_PROXY_ENABLED": "true", "SCANNER_PROXY_SERVER": "http://proxy:8080", "SCANNER_PROXY_USERNAME": "user-sid-{session}", "SCANNER_PROXY_PASSWORD": "secret"}
         first, second = browser_options(env), browser_options(env)
         self.assertTrue(first["geoip"])
+        self.assertFalse(browser_options({**env, "SCANNER_PROXY_GEOIP": "false"})["geoip"])
         self.assertNotEqual(first["proxy"]["username"], second["proxy"]["username"])
 
     def test_device_and_tls(self):
