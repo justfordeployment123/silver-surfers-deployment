@@ -1007,6 +1007,8 @@ class ScannerSqsWorker:
         wcag_filter = payload.get("wcagFilter") if isinstance(payload.get("wcagFilter"), dict) else None
         version = "Lite" if is_lite_version else "Full"
         device_config = get_viewport_for_device(device)
+        if is_lite_version and payload.get("pauseProxy") is True:
+            device_config = {**device_config, "pauseProxy": True}
 
         logger.info(
             "Starting scanner SQS audit.",

@@ -1,3 +1,4 @@
+import { dispatchLimits, recordCooldown } from './scan-cooldown.ts';
 import { env } from '../../config/env.ts';
 import { logger } from '../../config/logger.ts';
 import {
@@ -121,7 +122,9 @@ export class QuickScanResultWorker {
       resultWorkerLogger.warn('Retry exceeds SQS delay budget', { scannerJobId: payload.scannerJobId, errorCode });
       return false;
     }
-    const delaySeconds = Math.max(Math.ceil(requestedDelay), retryDelaySeconds(errorCode, env.scannerQuickRetryDelaySeconds));
+    const limits = record.url ? await dispatchLimits(record.url) : {delaySeconds:0, pauseProxy:false};
+    if (limits.delaySeconds > 900) return false;
+    const delaySeconds = Math.max(limits.delaySeconds, Math.ceil(requestedDelay), retryDelaySeconds(errorCode, env.scannerQuickRetryDelaySeconds));
     resultWorkerLogger.info('Quick scan retry scheduled', { scannerJobId: payload.scannerJobId, errorCode, delaySeconds });
 
     try {
@@ -155,6 +158,7 @@ export class QuickScanResultWorker {
       const dispatchResult = await dispatchScannerAuditJob({
         ...buildQuickScanDispatchRequest(buildQuickScanJobFromRecord(record), retryScannerJobId),
         delaySeconds,
+        ...(limits.pauseProxy ? { pauseProxy: true } : {}),
       });
       if (!dispatchResult.success) {
         throw new Error(dispatchResult.error || 'The retry could not be queued.');
@@ -285,6 +289,9 @@ export class QuickScanResultWorker {
     }
 
     if (!payload.success) {
+      if (record.url && record.scannerJobId === payload.scannerJobId) {
+        await recordCooldown(record.url, payload.errorCode || '', Number(payload.retryAfterSeconds || 0));
+      }
       const errorMessage = buildAuditFailureMessage(payload);
       const fallbackCount = Number(record.scannerFallbackCount || 0);
       const retryCount = Number(record.scannerRetryCount || 0);
@@ -310,7 +317,8 @@ export class QuickScanResultWorker {
         await this.deleteMessage(runtime, client, message.ReceiptHandle);
         return;
       }
-      const shouldFallbackToVps = env.scannerFallbackToVpsEnabled
+      const shouldFallbackToVps = payload.errorCode !== 'RATE_LIMITED'
+        && env.scannerFallbackToVpsEnabled
         && Boolean(env.scannerSqsVpsQuickJobQueueUrl)
         && fallbackCount < env.scannerFallbackMaxAttempts
         && !isVpsResult

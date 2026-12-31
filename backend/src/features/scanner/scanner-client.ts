@@ -20,6 +20,7 @@ export interface ScannerWcagFilter {
 }
 
 export interface ScannerServiceAuditRequest {
+  pauseProxy?: boolean;
   url: string;
   device?: 'desktop' | 'mobile' | 'tablet';
   format?: 'json' | 'html';
@@ -535,6 +536,7 @@ export async function dispatchScannerAuditJob(request: ScannerServiceAuditReques
     includeReport: true,
     queueKind,
     scannerTier,
+    ...(request.pauseProxy ? { pauseProxy: true } : {}),
     requestedAt: new Date().toISOString(),
     artifact: {
       bucket: env.scannerSqsArtifactBucket,

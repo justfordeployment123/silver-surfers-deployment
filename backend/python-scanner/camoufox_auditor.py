@@ -233,16 +233,30 @@ def run_camoufox_audit_sync(
     from browser_runtime import browser_options
 
     mode = proxy_mode()
+    if is_lite and device_config.get("pauseProxy"):
+        emit("gateway_cooldown", action="direct_only")
+        mode = "off"
     if mode == "fallback":
         # Reject broken configuration before starting a potentially long audit.
         browser_options(use_proxy=True)
-    return run_with_proxy_fallback(
+    result = run_with_proxy_fallback(
         lambda use_proxy: _run_camoufox_audit_once(
             url, device_config, is_lite, wcag_filter, use_proxy=use_proxy, proxy_session=proxy_session
         ),
         mode,
         site_url=url,
     )
+    from audit_recovery import rendering_retry
+    if mode != "always" and not device_config.get("has_touch") and rendering_retry(result, is_lite, os.getenv("SCANNER_CHROMIUM_RENDER_RETRY") == "true"):
+        emit("render_retry", engine="chromium", previous=result.get("errorCode"))
+        try:
+            recovered = _run_camoufox_audit_once(url, device_config, is_lite, wcag_filter, chromium=True)
+            emit("render_outcome", engine="chromium", success=bool(recovered.get("success")),
+                 errorCode=recovered.get("errorCode"))
+            return recovered
+        except Exception as exc:
+            emit("render_exception", reason=transport_reason(exc))
+    return result
 
 
 def _run_camoufox_audit_once(
@@ -252,6 +266,7 @@ def _run_camoufox_audit_once(
     wcag_filter: Optional[Dict[str, Any]] = None,
     *,
     use_proxy: bool = False,
+    chromium: bool = False,
     proxy_session: Optional[str] = None,
 ) -> Dict[str, Any]:
     """
@@ -277,7 +292,9 @@ def _run_camoufox_audit_once(
 
     # Use Camoufox for advanced anti-detection (sync API)
     # Note: viewport is set on the page, not in the browser constructor
-    with scanner_browser(device_config, use_proxy=use_proxy, proxy_session=proxy_session) as browser:
+    from audit_recovery import chromium_browser
+    runtime = chromium_browser() if chromium else scanner_browser(device_config, use_proxy=use_proxy, proxy_session=proxy_session)
+    with runtime as browser:
         # Get a page from the browser (sync API)
         page = new_scanner_page(browser, device_config)
         
@@ -392,6 +409,7 @@ def _run_camoufox_audit_once(
                         "error": "Proxy authentication ended at HTTP 407. No score generated."}
 
             page.on("response", remember_document_response)
+            page.on("pageerror", lambda err: emit("script_exception", reason=transport_reason(err)))
             try:
                 nav_response = navigate_with_retries(page, url, navigate_for_audit)
             except Exception as navigation_error:
@@ -410,6 +428,13 @@ def _run_camoufox_audit_once(
             if terminal_proxy_auth(use_proxy, document_response["latest"] or nav_response):
                 return auth_failure()
 
+            from navigation_retry import wait_for_redirect
+            from page_readiness import response_is_challenge
+            wait_for_redirect(page, document_response["latest"] or nav_response)
+            if nav_response is not None and nav_response.status == 429 and not response_is_challenge(nav_response):
+                return {"success": False, "errorCode": "RATE_LIMITED",
+                        "retryAfterSeconds": retry_delay(nav_response, 0),
+                        "error": "HTTP 429. Website rate limit reached. No score generated."}
             # Jittered post-navigation wait to look human and let dynamic content settle
             page.wait_for_timeout(random.randint(2000, 4500))
             try:
@@ -430,6 +455,10 @@ def _run_camoufox_audit_once(
                 return document_response["latest"] or nav_response
 
             readiness = wait_for_ready(page, _collect_dom_readiness, latest_audit_response)
+            if not readiness.get("auditableReady"):
+                last = latest_audit_response()
+                emit("limited_observation", host=urlparse(page.url).hostname, status=getattr(last,"status",None),
+                     scoreGenerated=False, reason=readiness.get("readinessError"))
             emit("readiness", **{key: readiness.get(key) for key in (
                 "auditableReady", "readinessMode", "readinessError", "bodyChars", "domCount",
                 "readyState", "challengeDetected", "fontsReady", "visibleImagesReady", "stylesReady")})
@@ -486,7 +515,11 @@ def _run_camoufox_audit_once(
                     "success": False,
                     "errorCode": error_code,
                     "retryAfterSeconds": retry_after,
-                    "error": "Website did not reach a stable, auditable page before the readiness timeout. No score was generated.",
+                    "error": ("The website requested verification. No accessibility score was generated."
+                              if error_code == "BOT_CHALLENGE" else
+                              "The redirect did not settle. No accessibility score was generated."
+                              if error_code == "REDIRECT_NOT_SETTLED" else
+                              "The page did not finish loading usable content. No accessibility score was generated."),
                 }
 
             # Check 0: HTTP status / content-type gate — never spend audit work
@@ -4012,7 +4045,7 @@ def _run_camoufox_audit_once(
                 )
 
             report = {
-                "scannerVersion": "camoufox-axe-1.0",
+                "scannerVersion": "chromium-axe-1.0" if chromium else "camoufox-axe-1.0",
                 "fetchTime": time.time() * 1000,
                 "requestedUrl": url,
                 "finalUrl": audit_scope["wrapperUrl"] if audit_scope else final_url,

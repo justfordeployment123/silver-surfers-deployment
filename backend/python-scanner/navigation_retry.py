@@ -66,3 +66,16 @@ def navigate_with_retries(page, url, navigate, max_attempts=3, wait_budget=60):
 def terminal_proxy_auth(use_proxy, latest_response):
     """Only the last top-level response counts; 407 followed by 200 is normal."""
     return bool(use_proxy and getattr(latest_response, "status", None) == 407)
+
+
+def wait_for_redirect(page, response):
+    """Allow an existing delayed redirect to finish without replaying the request."""
+    if getattr(response, "status", None) not in (301, 302, 303, 307, 308):
+        return
+    if not (response.headers or {}).get("retry-after"):
+        return
+    delay = retry_delay(response, 0)
+    print("Scan diagnostic: " + json.dumps({"stage": "redirect_delay", "seconds": delay,
+                                            "waiting": 0 < delay <= 15}))
+    if 0 < delay <= 15:
+        page.wait_for_timeout(delay * 1000)
