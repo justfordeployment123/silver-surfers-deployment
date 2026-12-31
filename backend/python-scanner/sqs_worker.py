@@ -965,6 +965,7 @@ class ScannerSqsWorker:
                     "scannerTier": scanner_tier,
                     "success": False,
                     "error": error_message,
+                    "retryAfterSeconds": getattr(error, "retry_after_seconds", None),
                     "errorCode": getattr(error, "error_code", None) or _classify_scanner_error(error),
                 }
             )
@@ -1042,6 +1043,7 @@ class ScannerSqsWorker:
             audit_error = RuntimeError(result.get("error") or "Audit failed.")
             if result.get("errorCode"):
                 audit_error.error_code = safe_text(result.get("errorCode"))
+                audit_error.retry_after_seconds = result.get("retryAfterSeconds")
             raise audit_error
 
         final_score = result.get("score")

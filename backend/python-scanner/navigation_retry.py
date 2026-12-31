@@ -45,6 +45,10 @@ def navigate_with_retries(page, url, navigate, max_attempts=3, wait_budget=60):
         if challenge:
             # Keep the document alive so its verification scripts can finish.
             break
+        if status == 429:
+            print("Scan diagnostic: " + json.dumps({"stage":"rate_limit", "retryAfterSeconds":retry_delay(response,attempt),
+                  "decision":"defer_to_queue"}))
+            break
         if status not in RETRYABLE_STATUSES or attempt + 1 == max_attempts:
             break
         delay = retry_delay(response, attempt)

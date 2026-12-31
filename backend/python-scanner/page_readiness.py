@@ -10,8 +10,8 @@ def is_challenge(metrics):
 def response_is_challenge(response):
     headers = getattr(response, "headers", {}) or {}
     return isinstance(headers, dict) and any(
-        str(headers.get(key, "")).lower() == "challenge"
-        for key in ("x-vercel-mitigated", "cf-mitigated")
+        str(headers.get(key, "")).lower() in {"challenge", "captcha"}
+        for key in ("x-vercel-mitigated", "cf-mitigated", "x-amzn-waf-action")
     )
 
 

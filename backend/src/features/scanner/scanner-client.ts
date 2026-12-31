@@ -105,6 +105,7 @@ interface ScannerServiceAuditPayload {
 }
 
 export interface ScannerSqsResultPayload {
+  retryAfterSeconds?: number | null;
   schemaVersion?: number;
   jobType?: string;
   scannerJobId?: string;

@@ -10,7 +10,7 @@ def emit(stage, **fields):
 
 def transport_reason(error):
     match = re.search(r"\b(?:NS_ERROR_|SEC_ERROR_|SSL_ERROR_|ERR_)[A-Z_0-9]+\b", str(error))
-    return match[0] if match else ("timeout" if "timeout" in str(error).lower() else type(error).__name__)
+    return match[0] if match else ("timeout" if "timeout" in str(error).lower() else ("UNKNOWN_TRANSPORT" if isinstance(error, str) else type(error).__name__))
 
 
 def response_details(url, status, headers):

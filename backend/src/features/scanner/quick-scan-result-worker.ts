@@ -116,7 +116,13 @@ export class QuickScanResultWorker {
   ): Promise<boolean> {
     const errorCode = payload.errorCode || 'SCANNER_WORKER_FAILED';
     const retryScannerJobId = createScannerJobId();
-    const delaySeconds = retryDelaySeconds(errorCode, env.scannerQuickRetryDelaySeconds);
+    const requestedDelay = Number(payload.retryAfterSeconds || 0);
+    if (!Number.isFinite(requestedDelay) || requestedDelay > 900) {
+      resultWorkerLogger.warn('Retry exceeds SQS delay budget', { scannerJobId: payload.scannerJobId, errorCode });
+      return false;
+    }
+    const delaySeconds = Math.max(Math.ceil(requestedDelay), retryDelaySeconds(errorCode, env.scannerQuickRetryDelaySeconds));
+    resultWorkerLogger.info('Quick scan retry scheduled', { scannerJobId: payload.scannerJobId, errorCode, delaySeconds });
 
     try {
       const QuickScan = await getQuickScanModel();

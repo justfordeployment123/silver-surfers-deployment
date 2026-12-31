@@ -490,6 +490,7 @@ def _run_camoufox_audit_once(
                 if nav_status and not 200 <= nav_status < 300:
                     return {
                         "success": False,
+                        "retryAfterSeconds": retry_delay(nav_response, 0) if nav_status == 429 else 0,
                         "errorCode": {
                             403: "ACCESS_DENIED", 404: "PAGE_NOT_FOUND",
                             429: "RATE_LIMITED", 525: "ORIGIN_TLS_ERROR",
