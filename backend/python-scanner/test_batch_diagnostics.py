@@ -33,3 +33,11 @@ class ProxyStartupTests(unittest.TestCase):
         self.assertEqual(result["errorCode"],"PROXY_CONNECT_FAILED")
         self.assertEqual(result["directErrorCode"],"ACCESS_DENIED")
         self.assertNotIn("secret",str(result))
+    def test_loading_grace(self):
+        page=NS(wait_for_timeout=Mock())
+        from page_readiness import wait_for_ready
+        from unittest.mock import patch
+        with patch("page_readiness.time.monotonic",side_effect=[0,46,56]):
+            result=wait_for_ready(page,lambda p:dict(bodyChars=2000,readyState="loading"),lambda:NS(status=200,headers={}))
+        page.wait_for_timeout.assert_called_once()
+        self.assertFalse(result["auditableReady"])

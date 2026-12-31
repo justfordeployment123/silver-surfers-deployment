@@ -139,6 +139,9 @@ def run_with_proxy_fallback(attempt, mode, *, site_url=None):
     if full_scan is not None and mode != "off":
         return full_scan.run(attempt, site_url)
     original = attempt
+    if mode != "off":
+        emit("proxy_configuration", mode=mode, geoip=os.getenv("SCANNER_PROXY_GEOIP","true").lower()=="true",
+             credentialsPresent=bool(os.getenv("SCANNER_PROXY_USERNAME") and os.getenv("SCANNER_PROXY_PASSWORD")))
 
     def attempt(enabled):
         try:

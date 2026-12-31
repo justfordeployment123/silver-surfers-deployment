@@ -35,6 +35,7 @@ SOFT_STABLE_MS = 3000
 def wait_for_ready(page, collect, latest_response, timeout_ms=45000):
     started = time.monotonic()
     deadline = started + timeout_ms / 1000
+    extended = False
     previous = None
     stable_since = None
     soft_previous = None
@@ -85,6 +86,13 @@ def wait_for_ready(page, collect, latest_response, timeout_ms=45000):
             previous, stable_since = None, None
             soft_previous, soft_stable_since = None, None
         if time.monotonic() >= deadline:
+            if (not extended and timeout_ms == 45000 and status == 200 and not challenge
+                    and metrics.get("readyState") == "loading" and metrics.get("bodyChars", 0) >= 1500):
+                from scan_diagnostics import emit
+                emit("readiness_extension", seconds=10, bodyChars=metrics["bodyChars"])
+                deadline += 10
+                extended = True
+                continue
             return {**metrics, "auditableReady": False, "readinessError": reason}
         try:
             page.wait_for_timeout(500)
