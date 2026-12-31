@@ -246,8 +246,12 @@ def run_camoufox_audit_sync(
         mode,
         site_url=url,
     )
-    from audit_recovery import rendering_retry
-    if mode != "always" and not device_config.get("has_touch") and rendering_retry(result, is_lite, os.getenv("SCANNER_CHROMIUM_RENDER_RETRY") == "true"):
+    from audit_recovery import rendering_decision
+    decision = rendering_decision(result, is_lite, os.getenv("SCANNER_CHROMIUM_RENDER_RETRY") == "true",
+                                  mode, device_config.get("has_touch"))
+    emit("render_decision", reason=decision, errorCode=result.get("errorCode"),
+         routes=len(result.get("proxyAttempts") or []))
+    if decision == "retry":
         emit("render_retry", engine="chromium", previous=result.get("errorCode"))
         try:
             recovered = _run_camoufox_audit_once(url, device_config, is_lite, wcag_filter, chromium=True)

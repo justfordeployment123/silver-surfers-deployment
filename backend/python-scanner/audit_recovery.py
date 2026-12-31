@@ -3,13 +3,29 @@ from contextlib import contextmanager
 from scan_diagnostics import emit
 
 
+def rendering_decision(result, lite, enabled, mode="off", touch=False):
+    if not enabled:
+        return "disabled"
+    if not lite or touch:
+        return "unsupported_device_or_scope"
+    if result.get("success"):
+        return "already_scored"
+    if result.get("errorCode") not in {"PAGE_NOT_READY", "EMPTY_DOCUMENT"}:
+        return "ineligible_error"
+    if result.get("retryAfterSeconds") or result.get("proxyFallbackDeferred"):
+        return "server_delay"
+    history = result.get("proxyAttempts") or []
+    if (mode == "always" or result.get("proxyFallbackAttempted")
+            or result.get("requestedProxyCountry") or len(history) > 1
+            or any(a.get("requestedCountry") or a.get("proxyEnabled") for a in history)):
+        return "proxy_attempted"
+    if result.get("directErrorCode") not in (None, result["errorCode"]):
+        return "different_direct_failure"
+    return "retry"
+
+
 def rendering_retry(result, lite, enabled):
-    return bool(enabled and lite and not result.get("success")
-                and result.get("errorCode") in {"PAGE_NOT_READY", "EMPTY_DOCUMENT"}
-                and not result.get("proxyFallbackAttempted")
-                and not result.get("directErrorCode")
-                and not result.get("requestedProxyCountry")
-                and not result.get("retryAfterSeconds"))
+    return rendering_decision(result, lite, enabled) == "retry"
 
 
 @contextmanager
