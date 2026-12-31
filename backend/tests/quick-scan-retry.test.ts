@@ -182,3 +182,10 @@ test('a fresh scan starts with no retries used', async (t) => {
   assert.ok((QuickScan as any).schema.path('scannerRetryCount'));
   mock.restoreAll();
 });
+
+test('proxy authentication failures never enqueue another quick scan', async (t) => {
+  const { sent, writes } = setup(t, record());
+  await deliver(failure('SCANNER_WORKER_FAILED', FIRST, 'Page.goto: HTTP 407 Proxy Authentication Required'));
+  assert.equal(sent.length, 0);
+  assert.equal(finalFields(writes).status, 'failed');
+});

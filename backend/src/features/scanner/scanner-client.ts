@@ -301,6 +301,7 @@ export function isScannerFailureEligibleForVpsFallback(payload: {
   const errorText = String(payload.error || '');
   const combined = `${errorCode}\n${errorText}`;
 
+  if (/PROXY_AUTH_FAILED|PROXY_CONNECT_FAILED|NS_ERROR_PROXY_FORBIDDEN|proxy authentication required|InvalidProxy|failed to connect to proxy/i.test(combined)) return false;
   if (/DNS|ENOTFOUND|NXDOMAIN|INVALID_URL|NOT_FOUND|HTTP_404|CERT|SSL|TLS|CONNECTION_REFUSED/i.test(combined)) {
     return false;
   }
