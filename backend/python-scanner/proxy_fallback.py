@@ -1,4 +1,5 @@
 """Bounded access fallback, independent of accessibility scores."""
+from scan_diagnostics import emit, transport_reason
 import json
 import os
 import hashlib
@@ -48,10 +49,19 @@ def _run_country_pool(attempt, mode, countries):
         token = proxy_country_context.set(country)
         try:
             print("Scanner access attempt: " + json.dumps({"attempt": len(history) + 1, "requestedCountry": country, "proxyEnabled": country is not None}))
-            result = attempt(country is not None)
+            started = time.monotonic()
+            try:
+                result = attempt(country is not None)
+            except Exception as exc:
+                emit("attempt_exception", attempt=len(history)+1, country=country, reason=transport_reason(exc))
+                raise
+            emit("attempt_result", attempt=len(history)+1, country=country, success=bool(result.get("success")),
+                 errorCode=result.get("errorCode"), elapsedMs=round((time.monotonic()-started)*1000))
         finally:
             proxy_country_context.reset(token)
         history.append({"requestedCountry": country, "success": bool(result.get("success")), "errorCode": result.get("errorCode")})
+    emit("route_summary", attempts=history, deferred=bool(result.get("proxyFallbackDeferred")),
+         eligible=result.get("errorCode") in PROXY_ELIGIBLE_ERRORS)
     result["proxyAttempts"] = history
     result["proxyFallbackAttempted"] = mode == "fallback" and len(history) > 1
     if mode == "fallback":

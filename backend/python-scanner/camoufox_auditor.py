@@ -15,6 +15,8 @@ from navigation_retry import navigate_with_retries, retry_delay
 from page_readiness import wait_for_ready, is_empty_document
 from frameset_scope import select_frameset_scope
 from proxy_fallback import registrable_domain
+from redirect_policy import permits_quick_redirect
+from scan_diagnostics import emit, observe, transport_reason
 
 
 class _WcagScopeSkip(Exception):
@@ -372,6 +374,8 @@ def _run_camoufox_audit_once(
             document_response = {"latest": None}
             frame_responses = {}
             outer_page = page
+            observe(page)
+            emit("navigation_start", host=urlparse(url).hostname, lite=is_lite)
             audit_scope = None
 
             def remember_document_response(response):
@@ -384,6 +388,7 @@ def _run_camoufox_audit_once(
             try:
                 nav_response = navigate_with_retries(page, url, navigate_for_audit)
             except Exception as navigation_error:
+                emit("navigation_exception", reason=transport_reason(navigation_error))
                 # Unknown TLS transport failure may differ by network route.
                 # Certificate validation failures are intentionally not caught.
                 from proxy_fallback import is_unknown_tls_handshake
@@ -413,6 +418,9 @@ def _run_camoufox_audit_once(
                 return document_response["latest"] or nav_response
 
             readiness = wait_for_ready(page, _collect_dom_readiness, latest_audit_response)
+            emit("readiness", **{key: readiness.get(key) for key in (
+                "auditableReady", "readinessMode", "readinessError", "bodyChars", "domCount",
+                "readyState", "challengeDetected", "fontsReady", "visibleImagesReady", "stylesReady")})
             print(
                 "Auditable DOM readiness: "
                 + json.dumps(
@@ -515,7 +523,7 @@ def _run_camoufox_audit_once(
             final_parsed = urlparse(final_url)
             req_domain = registrable_domain(requested_parsed.hostname or "")
             fin_domain = registrable_domain(final_parsed.hostname or "")
-            if req_domain and fin_domain and req_domain != fin_domain:
+            if req_domain and fin_domain and req_domain != fin_domain and not permits_quick_redirect(final_url, is_lite and not audit_scope):
                 return {
                     "success": False,
                     "errorCode": "CROSS_DOMAIN_REDIRECT",

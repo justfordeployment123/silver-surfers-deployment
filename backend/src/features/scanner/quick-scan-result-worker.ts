@@ -239,6 +239,12 @@ export class QuickScanResultWorker {
     }
 
     const QuickScan = await getQuickScanModel();
+    resultWorkerLogger.info('Quick scan result received', {
+      scannerJobId: payload.scannerJobId,
+      success: payload.success,
+      errorCode: payload.errorCode,
+      reportStored: Boolean(payload.reportStorage?.objects?.length),
+    });
     const resultLookupConditions: Array<Record<string, unknown>> = [
       { scannerJobId: payload.scannerJobId },
       { primaryScannerJobId: payload.scannerJobId },
