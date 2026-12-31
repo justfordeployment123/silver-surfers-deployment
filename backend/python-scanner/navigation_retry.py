@@ -61,3 +61,8 @@ def navigate_with_retries(page, url, navigate, max_attempts=3, wait_budget=60):
         page.wait_for_timeout(delay * 1000)
         wait_budget -= delay
     return response
+
+
+def terminal_proxy_auth(use_proxy, latest_response):
+    """Only the last top-level response counts; 407 followed by 200 is normal."""
+    return bool(use_proxy and getattr(latest_response, "status", None) == 407)

@@ -41,3 +41,13 @@ class ProxyStartupTests(unittest.TestCase):
             result=wait_for_ready(page,lambda p:dict(bodyChars=2000,readyState="loading"),lambda:NS(status=200,headers={}))
         page.wait_for_timeout.assert_called_once()
         self.assertFalse(result["auditableReady"])
+
+class ProxyAuthTests(unittest.TestCase):
+    def test_terminal_and_recovered(self):
+        from navigation_retry import terminal_proxy_auth
+        from types import SimpleNamespace as NS
+        self.assertTrue(terminal_proxy_auth(True, NS(status=407)))
+        self.assertFalse(terminal_proxy_auth(True, NS(status=200)))
+        self.assertFalse(terminal_proxy_auth(False, NS(status=407)))
+        self.assertFalse(terminal_proxy_auth(True, None))
+

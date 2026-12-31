@@ -384,11 +384,20 @@ def _run_camoufox_audit_once(
                     if response.frame == outer_page.main_frame:
                         document_response["latest"] = response
 
+            from navigation_retry import terminal_proxy_auth
+
+            def auth_failure():
+                emit("proxy_auth_failed", status=407, stageName="navigation", retryable=False)
+                return {"success": False, "errorCode": "PROXY_AUTH_FAILED",
+                        "error": "Proxy authentication ended at HTTP 407. No score generated."}
+
             page.on("response", remember_document_response)
             try:
                 nav_response = navigate_with_retries(page, url, navigate_for_audit)
             except Exception as navigation_error:
                 emit("navigation_exception", reason=transport_reason(navigation_error))
+                if terminal_proxy_auth(use_proxy, document_response["latest"]):
+                    return auth_failure()
                 # Unknown TLS transport failure may differ by network route.
                 # Certificate validation failures are intentionally not caught.
                 from proxy_fallback import is_unknown_tls_handshake
@@ -397,6 +406,9 @@ def _run_camoufox_audit_once(
                             "error": "Navigation failed with SSL_ERROR_UNKNOWN. No score was generated."}
                 raise
             print(f"Navigation completed in {round((time.time() - _nav_started_at) * 1000)}ms for {url}")
+
+            if terminal_proxy_auth(use_proxy, document_response["latest"] or nav_response):
+                return auth_failure()
 
             # Jittered post-navigation wait to look human and let dynamic content settle
             page.wait_for_timeout(random.randint(2000, 4500))
