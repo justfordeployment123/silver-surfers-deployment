@@ -92,9 +92,11 @@ def wait_for_ready(page, collect, latest_response, timeout_ms=45000):
                 emit("readiness_extension", seconds=10, bodyChars=metrics["bodyChars"])
                 deadline += 10
                 extended = True
+                page.wait_for_timeout(500)
                 continue
             return {**metrics, "auditableReady": False, "readinessError": reason}
         try:
             page.wait_for_timeout(500)
         except Exception:
             return {**metrics, "auditableReady": False, "readinessError": "PAGE_CLOSED"}
+
